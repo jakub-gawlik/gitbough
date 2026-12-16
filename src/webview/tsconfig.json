@@ -1,0 +1,10 @@
+{
+  // The webview runs in a browser sandbox: DOM lib, no Node or vscode types.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": [],
+    "useDefineForClassFields": true
+  },
+  "include": [".", "../shared"]
+}

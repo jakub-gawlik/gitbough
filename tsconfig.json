@@ -1,0 +1,10 @@
+{
+  // Extension host (Node) + shared code + build scripts and tests.
+  // The webview has its own project in src/webview/tsconfig.json (DOM lib).
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "types": ["node", "vscode"]
+  },
+  "include": ["src/extension", "src/shared", "scripts", "vitest.config.ts"]
+}

@@ -1,0 +1,445 @@
+{
+  "name": "gitbough",
+  "displayName": "GitBough",
+  "description": "A beautiful, theme-aware Git graph for VS Code — plus a branches overview and file history timeline.",
+  "version": "0.1.0",
+  "publisher": "JG-caasidev",
+  "license": "MIT",
+  "type": "module",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1e2a24",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.100.0",
+    "node": ">=22.18.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Visualization"
+  ],
+  "keywords": [
+    "git",
+    "graph",
+    "history",
+    "log",
+    "branch"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "extensionDependencies": [
+    "vscode.git"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onWebviewPanel:gitbough.graph"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "GitBough runs Git commands in your workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "gitbough.show",
+        "title": "Show GitBough",
+        "category": "GitBough",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "gitbough.showBranches",
+        "title": "Show Branches",
+        "category": "GitBough",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "gitbough.showFileHistory",
+        "title": "Show File History",
+        "category": "GitBough",
+        "icon": "$(history)"
+      },
+      {
+        "command": "gitbough.refresh",
+        "title": "Refresh",
+        "category": "GitBough",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gitbough.fetch",
+        "title": "Fetch From All Remotes",
+        "category": "GitBough",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "gitbough.commit.checkout",
+        "title": "Checkout Commit (Detached)…"
+      },
+      {
+        "command": "gitbough.commit.createBranch",
+        "title": "Create Branch Here…"
+      },
+      {
+        "command": "gitbough.commit.createTag",
+        "title": "Create Tag Here…"
+      },
+      {
+        "command": "gitbough.commit.copyHash",
+        "title": "Copy Commit Hash"
+      },
+      {
+        "command": "gitbough.commit.copySubject",
+        "title": "Copy Commit Message"
+      },
+      {
+        "command": "gitbough.branch.checkout",
+        "title": "Checkout Branch"
+      },
+      {
+        "command": "gitbough.branch.rename",
+        "title": "Rename Branch…"
+      },
+      {
+        "command": "gitbough.branch.delete",
+        "title": "Delete Branch…"
+      },
+      {
+        "command": "gitbough.branch.push",
+        "title": "Push Branch"
+      },
+      {
+        "command": "gitbough.branch.pull",
+        "title": "Pull"
+      },
+      {
+        "command": "gitbough.branch.copyName",
+        "title": "Copy Branch Name"
+      },
+      {
+        "command": "gitbough.remoteBranch.checkout",
+        "title": "Checkout as Local Branch…"
+      },
+      {
+        "command": "gitbough.remoteBranch.delete",
+        "title": "Delete Remote Branch…"
+      },
+      {
+        "command": "gitbough.tag.push",
+        "title": "Push Tag"
+      },
+      {
+        "command": "gitbough.tag.delete",
+        "title": "Delete Tag…"
+      },
+      {
+        "command": "gitbough.tag.copyName",
+        "title": "Copy Tag Name"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gitbough",
+          "title": "GitBough",
+          "icon": "media/activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "gitbough": [
+        {
+          "id": "gitbough.launcher",
+          "name": "GitBough",
+          "icon": "media/activitybar.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "gitbough.launcher",
+        "contents": "[$(git-commit) Show GitBough](command:gitbough.show)\n[$(git-branch) Show Branches](command:gitbough.showBranches)\n[$(history) Show File History](command:gitbough.showFileHistory)",
+        "when": "gitOpenRepositoryCount != 0"
+      },
+      {
+        "view": "gitbough.launcher",
+        "contents": "No Git repository is open in this workspace.",
+        "when": "gitOpenRepositoryCount == 0"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "gitbough.refresh",
+          "when": "activeWebviewPanelId == 'gitbough.graph'"
+        },
+        {
+          "command": "gitbough.commit.checkout",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.commit.createBranch",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.commit.createTag",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.commit.copyHash",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.commit.copySubject",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.branch.checkout",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.branch.rename",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.branch.delete",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.branch.push",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.branch.pull",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.branch.copyName",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.remoteBranch.checkout",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.remoteBranch.delete",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.tag.push",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.tag.delete",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.tag.copyName",
+          "when": "false"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "gitbough.show",
+          "group": "navigation@50",
+          "when": "scmProvider == git"
+        },
+        {
+          "command": "gitbough.showBranches",
+          "group": "gitbough@1",
+          "when": "scmProvider == git"
+        },
+        {
+          "command": "gitbough.showFileHistory",
+          "group": "gitbough@2",
+          "when": "scmProvider == git"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "gitbough.commit.checkout",
+          "group": "1_checkout@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.commit.createBranch",
+          "group": "2_create@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.commit.createTag",
+          "group": "2_create@2",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.commit.copyHash",
+          "group": "9_copy@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.commit.copySubject",
+          "group": "9_copy@2",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.branch.checkout",
+          "group": "1_checkout@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch' && !isCurrentBranch"
+        },
+        {
+          "command": "gitbough.branch.pull",
+          "group": "3_sync@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch' && isCurrentBranch && hasUpstream"
+        },
+        {
+          "command": "gitbough.branch.push",
+          "group": "3_sync@2",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch'"
+        },
+        {
+          "command": "gitbough.branch.rename",
+          "group": "4_modify@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch'"
+        },
+        {
+          "command": "gitbough.branch.delete",
+          "group": "4_modify@2",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch' && !isCurrentBranch"
+        },
+        {
+          "command": "gitbough.branch.copyName",
+          "group": "9_copy@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch'"
+        },
+        {
+          "command": "gitbough.remoteBranch.checkout",
+          "group": "1_checkout@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'remoteBranch'"
+        },
+        {
+          "command": "gitbough.remoteBranch.delete",
+          "group": "4_modify@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'remoteBranch'"
+        },
+        {
+          "command": "gitbough.branch.copyName",
+          "group": "9_copy@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'remoteBranch'"
+        },
+        {
+          "command": "gitbough.tag.push",
+          "group": "3_sync@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'tag'"
+        },
+        {
+          "command": "gitbough.tag.delete",
+          "group": "4_modify@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'tag'"
+        },
+        {
+          "command": "gitbough.tag.copyName",
+          "group": "9_copy@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'tag'"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "gitbough.showFileHistory",
+          "group": "gitbough@1",
+          "when": "!explorerResourceIsFolder && resourceScheme == file && gitOpenRepositoryCount != 0"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "gitbough.showFileHistory",
+          "group": "gitbough@1",
+          "when": "resourceScheme == file && gitOpenRepositoryCount != 0"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "gitbough.showFileHistory",
+          "group": "gitbough@1",
+          "when": "resourceScheme == file && gitOpenRepositoryCount != 0"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "GitBough",
+      "properties": {
+        "gitbough.pageSize": {
+          "type": "integer",
+          "default": 400,
+          "minimum": 50,
+          "maximum": 5000,
+          "markdownDescription": "Number of commits loaded at a time. More are loaded automatically as you scroll."
+        },
+        "gitbough.showRemoteBranches": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include remote-tracking branches in the graph."
+        },
+        "gitbough.showTags": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show tags on the graph."
+        },
+        "gitbough.showUncommittedChanges": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a row for uncommitted changes above the checked-out commit."
+        },
+        "gitbough.dateFormat": {
+          "type": "string",
+          "enum": [
+            "relative",
+            "absolute"
+          ],
+          "enumDescriptions": [
+            "e.g. \"3 hours ago\"",
+            "e.g. \"15 Dec 2026, 14:02\""
+          ],
+          "default": "relative",
+          "description": "How commit dates are shown in the graph."
+        },
+        "gitbough.openGraphFromActivityBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open GitBough whenever its Activity Bar icon is clicked."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:prod": "node scripts/build.ts --production",
+    "watch": "node scripts/build.ts --watch",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/webview/tsconfig.json",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "package": "npm run check && npm run build:prod && vsce package --no-dependencies",
+    "vscode:prepublish": "npm run build:prod",
+    "preview": "node scripts/preview.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^22.18.0",
+    "@types/vscode": "~1.100.0",
+    "@vscode/codicons": "^0.0.46-24",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "lit": "^3.3.3",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jakub-gawlik/gitbough"
+  }
+}
