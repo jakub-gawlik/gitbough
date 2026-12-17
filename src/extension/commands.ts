@@ -61,6 +61,7 @@ export function registerCommands(
       actions.checkoutRef(c.repo, { kind: 'head', name: requireRef(c), hash: c.hash }),
     'gitbough.branch.rename': (c) => actions.renameBranch(c.repo, requireRef(c)),
     'gitbough.branch.delete': (c) => actions.deleteBranch(c.repo, requireRef(c)),
+    'gitbough.branch.merge': (c) => actions.mergeIntoCurrent(c.repo, requireRef(c)),
     'gitbough.branch.push': (c) =>
       c.quick
         ? actions.pushBranch(c.repo, requireRef(c), c.upstream)
@@ -70,6 +71,7 @@ export function registerCommands(
 
     'gitbough.remoteBranch.checkout': (c) => actions.checkoutRemoteBranch(c.repo, requireRef(c)),
     'gitbough.remoteBranch.delete': (c) => actions.deleteRemoteBranch(c.repo, requireRef(c)),
+    'gitbough.remoteBranch.merge': (c) => actions.mergeIntoCurrent(c.repo, requireRef(c)),
 
     'gitbough.tag.push': (c) => actions.pushTag(c.repo, requireRef(c)),
     'gitbough.tag.delete': (c) => actions.deleteTag(c.repo, requireRef(c)),

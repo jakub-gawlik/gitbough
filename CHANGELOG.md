@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Merge a local or remote branch into the current branch from its context menu. Choose a regular merge, a merge commit (`--no-ff`) or fast-forward only. If the merge stops on conflicts, open Source Control to resolve them, or abort the merge.
+
 ## 0.2.0
 
 - The Activity Bar view now shows the Graph, Branches and File History buttons in one compact row. In a narrow sidebar they show icons only.

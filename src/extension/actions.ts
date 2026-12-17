@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import type { Ref } from '../shared/model.ts';
 import { GitError } from './git/cli.ts';
 import type { GitService } from './git/gitService.ts';
-import type { Repository } from './git/repository.ts';
+import type { MergeMode, MergeOutcome, Repository } from './git/repository.ts';
 import { confirm, pickNameAndAction, pickRemote, pickRemotes } from './ui/prompts.ts';
 
 const short = (hash: string): string => hash.slice(0, 7);
@@ -167,6 +167,64 @@ export class Actions {
         'Force Delete',
       );
       if (force) await this.#mutate(root, (repo) => repo.deleteBranch(branch, true));
+    }
+  }
+
+  /** Merges a local or remote branch into the checked-out branch. */
+  async mergeIntoCurrent(root: string, branch: string): Promise<void> {
+    const repo = this.git.require(root);
+    const current = (await repo.head()).branch;
+    if (!current) {
+      throw new Error('Check out a branch first: merging into a detached HEAD is not supported.');
+    }
+    if (current === branch) return;
+
+    const items: (vscode.QuickPickItem & { mode: MergeMode })[] = [
+      {
+        label: '$(git-merge) Merge',
+        description: 'git merge',
+        detail: 'Fast-forward when possible, otherwise create a merge commit',
+        mode: 'default',
+      },
+      {
+        label: '$(git-commit) Create a merge commit',
+        description: 'git merge --no-ff',
+        detail: 'Always record the merge, even when a fast-forward is possible',
+        mode: 'no-ff',
+      },
+      {
+        label: '$(arrow-right) Fast-forward only',
+        description: 'git merge --ff-only',
+        detail: `Fail unless "${current}" can simply move up to "${branch}"`,
+        mode: 'ff-only',
+      },
+    ];
+    const choice = await vscode.window.showQuickPick(items, {
+      title: `Merge "${branch}" into "${current}"`,
+      placeHolder: 'Choose how to merge',
+    });
+    if (!choice) return;
+
+    let outcome: MergeOutcome | undefined;
+    await this.#mutate(root, async (r) => {
+      outcome = await r.merge(branch, choice.mode);
+    });
+
+    if (outcome === 'up-to-date') {
+      vscode.window.setStatusBarMessage(`$(check) "${current}" is already up to date`, 4000);
+    } else if (outcome === 'merged') {
+      vscode.window.setStatusBarMessage(`$(check) Merged "${branch}" into "${current}"`, 4000);
+    } else if (outcome === 'conflicts') {
+      const resolve = 'Resolve in Source Control';
+      const abort = 'Abort Merge';
+      const next = await vscode.window.showWarningMessage(
+        `Merging "${branch}" into "${current}" stopped with conflicts.`,
+        { detail: 'Resolve the conflicted files and commit, or abort to go back.' },
+        resolve,
+        abort,
+      );
+      if (next === resolve) await vscode.commands.executeCommand('workbench.view.scm');
+      if (next === abort) await this.#mutate(root, (r) => r.abortMerge());
     }
   }
 

@@ -30,6 +30,10 @@ import {
   REF_FORMAT,
 } from './parsers.ts';
 
+/** `default` fast-forwards when it can; `no-ff` always records a merge commit. */
+export type MergeMode = 'default' | 'no-ff' | 'ff-only';
+export type MergeOutcome = 'merged' | 'up-to-date' | 'conflicts';
+
 export interface GraphOptions {
   readonly showRemoteBranches: boolean;
   readonly showTags: boolean;
@@ -419,6 +423,36 @@ export class Repository {
 
   async deleteBranch(name: string, force: boolean): Promise<void> {
     await this.git(['branch', force ? '-D' : '-d', name]);
+  }
+
+  /**
+   * Merges `ref` into the current branch. Conflicts are an outcome, not an
+   * error: the merge is left in progress for the person to resolve.
+   */
+  async merge(ref: string, mode: MergeMode): Promise<MergeOutcome> {
+    if (await this.isMerging()) {
+      throw new Error('A merge is already in progress. Finish or abort it first.');
+    }
+    const flags = { default: [], 'no-ff': ['--no-ff'], 'ff-only': ['--ff-only'] }[mode];
+    let stdout: string;
+    try {
+      stdout = await this.git(['merge', '--no-edit', ...flags, '--end-of-options', ref]);
+    } catch (error) {
+      if (await this.isMerging()) return 'conflicts';
+      throw error;
+    }
+    return /Already up.to.date/i.test(stdout) ? 'up-to-date' : 'merged';
+  }
+
+  async abortMerge(): Promise<void> {
+    await this.git(['merge', '--abort']);
+  }
+
+  async isMerging(): Promise<boolean> {
+    const out = await this.git(['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'], {
+      okCodes: [0, 1],
+    });
+    return out.trim() !== '';
   }
 
   async createTag(name: string, at: string, message?: string): Promise<void> {
