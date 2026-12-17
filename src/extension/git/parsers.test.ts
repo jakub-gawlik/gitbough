@@ -7,6 +7,7 @@ import {
   parseLog,
   parseRefs,
   parseRenamePath,
+  parseStatus,
   parseTrack,
 } from './parsers.ts';
 
@@ -187,6 +188,54 @@ describe('parseFileHistory', () => {
         oldPath: 'lib/new.ts',
       }),
       expect.objectContaining({ hash: 'c1', status: 'A', path: 'lib/new.ts', additions: 10 }),
+    ]);
+  });
+});
+
+describe('parseStatus', () => {
+  it('splits staged and unstaged changes', () => {
+    const output = [
+      'M  staged.ts',
+      ' M edited.ts',
+      'MM both.ts',
+      'R  new.ts',
+      'old.ts',
+      'A  added.ts',
+      ' D gone.ts',
+      '?? notes.txt',
+      '',
+    ].join('\0');
+
+    expect(parseStatus(output)).toEqual({
+      staged: [
+        { path: 'staged.ts', status: 'M' },
+        { path: 'both.ts', status: 'M' },
+        { path: 'new.ts', oldPath: 'old.ts', status: 'R' },
+        { path: 'added.ts', status: 'A' },
+      ],
+      unstaged: [
+        { path: 'edited.ts', status: 'M' },
+        { path: 'both.ts', status: 'M' },
+        { path: 'gone.ts', status: 'D' },
+        { path: 'notes.txt', status: '?' },
+      ],
+    });
+  });
+
+  it('reports merge conflicts once, as unstaged', () => {
+    const output = ['UU merge.ts', 'AA both-added.ts', ''].join('\0');
+    expect(parseStatus(output)).toEqual({
+      staged: [],
+      unstaged: [
+        { path: 'merge.ts', status: 'U' },
+        { path: 'both-added.ts', status: 'U' },
+      ],
+    });
+  });
+
+  it('keeps paths with spaces intact', () => {
+    expect(parseStatus(' M src/my file.ts\0').unstaged).toEqual([
+      { path: 'src/my file.ts', status: 'M' },
     ]);
   });
 });

@@ -77,6 +77,28 @@ export class Actions {
     await this.#mutate(root, (r) => r.createTag(result.name, hash, message));
   }
 
+  // ── Index ──────────────────────────────────────────────────────────────
+
+  /** Stages the given paths; an empty list stages every change. */
+  async stage(root: string, paths: readonly string[]): Promise<void> {
+    await this.#mutate(root, (repo) => repo.stage(paths));
+  }
+
+  /** Unstages the given paths; an empty list unstages everything. */
+  async unstage(root: string, paths: readonly string[]): Promise<void> {
+    await this.#mutate(root, (repo) => repo.unstage(paths));
+  }
+
+  /**
+   * Commits what is staged. Unlike the other actions it throws instead of
+   * showing the error, so the caller can keep the person's message.
+   */
+  async commit(root: string, message: string): Promise<void> {
+    const text = message.trim();
+    if (!text) throw new Error('Write a commit message first.');
+    await this.#mutate(root, (repo) => repo.commit(text), { reportErrors: false });
+  }
+
   // ── Branches ───────────────────────────────────────────────────────────
 
   /** Checks out any ref the way a user would expect from a double-click. */

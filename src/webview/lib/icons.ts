@@ -6,6 +6,7 @@
 import { html, type TemplateResult } from 'lit';
 
 const GLYPHS = {
+  add: 0xea60,
   'arrow-down': 0xea9a,
   'arrow-up': 0xeaa1,
   check: 0xeab2,
@@ -43,6 +44,7 @@ const GLYPHS = {
   pinned: 0xeba0,
   person: 0xea67,
   refresh: 0xeb37,
+  remove: 0xeb3b,
   repo: 0xea62,
   'repo-pull': 0xeb40,
   'repo-push': 0xeb41,

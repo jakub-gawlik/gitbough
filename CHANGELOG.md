@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- The Activity Bar view now shows the Graph, Branches and File History buttons in one compact row. In a narrow sidebar they show icons only.
+- Below the buttons, the view lists uncommitted changes as Staged Changes and Changes, as Source Control does. Click a file to open its diff.
+- Stage or unstage a file from its row, or every file at once from the section header.
+- Write a commit message and commit what is staged from the sidebar. Press Cmd+Enter (Ctrl+Enter on Windows and Linux) to commit from the message box. If a commit fails, the message is kept.
+- Open diffs of staged files update when you stage or commit again.
+
 ## 0.1.0
 
 - Commit graph with theme-coloured lanes, search, and a branch filter. More commits load as you scroll.

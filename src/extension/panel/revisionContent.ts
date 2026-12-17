@@ -4,6 +4,12 @@ import type { GitService } from '../git/gitService.ts';
 
 export const REVISION_SCHEME = 'gitbough';
 
+/** Revision for the staged version of a file: `git show :0:<file>`. */
+export const INDEX_REF = ':0';
+
+/** Revisions whose content moves as you stage, commit or check out. */
+const MOVING_REFS = new Set([INDEX_REF, 'HEAD']);
+
 interface RevisionQuery {
   readonly repo: string;
   /** Revision to read; an empty string means "file does not exist". */
@@ -23,12 +29,34 @@ export function revisionUri(repo: string, ref: string, file: string): vscode.Uri
   });
 }
 
-/** Serves `gitbough:` URIs with `git show <ref>:<file>`. */
-export class RevisionContentProvider implements vscode.TextDocumentContentProvider {
+/**
+ * Serves `gitbough:` URIs with `git show <ref>:<file>`. Open documents for the
+ * index or HEAD are reloaded when their repository changes; commits never change.
+ */
+export class RevisionContentProvider
+  implements vscode.TextDocumentContentProvider, vscode.Disposable
+{
   readonly #git: GitService;
+  readonly #onDidChange = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChange = this.#onDidChange.event;
+  readonly #subscription: vscode.Disposable;
 
   constructor(git: GitService) {
     this.#git = git;
+    this.#subscription = git.onDidChangeRepository((repo) => {
+      for (const document of vscode.workspace.textDocuments) {
+        if (document.uri.scheme !== REVISION_SCHEME) continue;
+        const query = parseQuery(document.uri.query);
+        if (query?.repo === repo.root && MOVING_REFS.has(query.ref)) {
+          this.#onDidChange.fire(document.uri);
+        }
+      }
+    });
+  }
+
+  dispose(): void {
+    this.#subscription.dispose();
+    this.#onDidChange.dispose();
   }
 
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
