@@ -16,9 +16,11 @@ import type {
   GraphData,
   GraphQuery,
   Ref,
+  RepoChanges,
   RepoInfo,
   ViewId,
   ViewSettings,
+  WorkingChange,
 } from './model.ts';
 
 /** Ref and commit commands the webview may run directly (not only from menus). */
@@ -98,6 +100,38 @@ export type WebviewNotifications = {
   'settings/changed': ViewSettings;
   /** Something in the repository changed; reload, keeping the view state. */
   'graph/invalidate': { repo: string };
+};
+
+// ── Sidebar ──────────────────────────────────────────────────────────────
+// The Activity Bar view is a second, smaller webview with its own messages.
+
+/** Which part of the index a sidebar change belongs to. */
+export type ChangeArea = 'staged' | 'unstaged';
+
+/** Requests the sidebar sends to the host. */
+export type SidebarHostRequests = {
+  /** Commits what is staged. Rejects (and keeps the draft) when Git refuses. */
+  'changes/commit': { params: { repo: string; message: string }; result: void };
+};
+
+/** Fire-and-forget messages from the sidebar to the host. */
+export type SidebarHostNotifications = {
+  ready: undefined;
+  /** One of the launch buttons: open GitBough on a view. */
+  'view/open': { view: ViewId };
+  /** Click on a change: open its diff. */
+  'change/diff': { repo: string; area: ChangeArea; change: WorkingChange };
+  'change/open': { repo: string; path: string };
+  /** Stage these changes; none means every unstaged change. */
+  'changes/stage': { repo: string; changes: readonly WorkingChange[] };
+  /** Unstage these changes; none means every staged change. */
+  'changes/unstage': { repo: string; changes: readonly WorkingChange[] };
+};
+
+/** Fire-and-forget messages from the host to the sidebar. */
+export type SidebarWebviewNotifications = {
+  /** The full list of changes, per open repository. Sent on every change. */
+  'changes/update': { repos: readonly RepoChanges[] };
 };
 
 /** Shape a request map must have. */

@@ -1,7 +1,8 @@
 /**
  * Builds the two bundles that make up the extension:
  *  - dist/extension.cjs  — the extension host (Node, CommonJS, `vscode` external)
- *  - dist/webview/       — the webview UI (browser ESM) plus the codicon font
+ *  - dist/webview/       — the webview UIs (browser ESM): main.js for the panel,
+ *                          sidebar.js for the Activity Bar view, plus the codicon font
  *
  * Usage: node scripts/build.ts [--watch] [--production]
  */
@@ -34,7 +35,7 @@ const extension: esbuild.BuildOptions = {
 
 const webview: esbuild.BuildOptions = {
   ...shared,
-  entryPoints: { main: 'src/webview/main.ts' },
+  entryPoints: { main: 'src/webview/main.ts', sidebar: 'src/webview/sidebar.ts' },
   outdir: 'dist/webview',
   platform: 'browser',
   format: 'esm',

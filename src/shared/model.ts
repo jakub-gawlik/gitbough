@@ -180,3 +180,30 @@ export interface ActiveFile {
 }
 
 export type ViewId = 'graph' | 'branches' | 'history';
+
+// ── Working tree (sidebar) ────────────────────────────────────────────────
+
+/**
+ * A file's state in one area of the working copy. Besides the commit
+ * statuses, `U` marks a merge conflict and `?` an untracked file.
+ */
+export type WorkingStatus = FileStatus | 'U' | '?';
+
+export interface WorkingChange {
+  readonly path: string;
+  /** Previous path, for staged renames and copies. */
+  readonly oldPath?: string;
+  readonly status: WorkingStatus;
+}
+
+/** `git status`, split the way Source Control shows it. */
+export interface WorkingChanges {
+  /** In the index, ready to commit. */
+  readonly staged: readonly WorkingChange[];
+  /** Not staged: edits, deletions, untracked files and conflicts. */
+  readonly unstaged: readonly WorkingChange[];
+}
+
+export interface RepoChanges extends WorkingChanges {
+  readonly repo: RepoInfo;
+}

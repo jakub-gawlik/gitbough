@@ -12,6 +12,7 @@ import {
   type Ref,
   type RepoInfo,
   UNCOMMITTED,
+  type WorkingChanges,
 } from '../../shared/model.ts';
 import { GitError, type RunOptions, runGit } from './cli.ts';
 import type { GitRepository } from './gitApi.ts';
@@ -25,6 +26,7 @@ import {
   parseLog,
   parsePathList,
   parseRefs,
+  parseStatus,
   REF_FORMAT,
 } from './parsers.ts';
 
@@ -354,6 +356,50 @@ export class Repository {
   }
 
   // ── Local writes (Git CLI; the Git extension notices and refreshes) ────
+
+  /** Staged and unstaged changes, as in Source Control. */
+  async changes(): Promise<WorkingChanges> {
+    return parseStatus(await this.git(['status', '--porcelain=v1', '-z', '--untracked-files=all']));
+  }
+
+  /**
+   * Adds paths to the index; `-A` also stages their deletion. No paths stages
+   * everything. Paths are literal, so names like `:x` or `*.ts` are not patterns.
+   */
+  async stage(paths: readonly string[]): Promise<void> {
+    await this.git(['--literal-pathspecs', 'add', '-A', '--', ...(paths.length ? paths : ['.'])]);
+  }
+
+  /**
+   * Records the index as a new commit. The message is one argument (no shell),
+   * so it may contain anything. Hooks and signing run as they would in a terminal.
+   */
+  async commit(message: string): Promise<void> {
+    // Git explains "nothing to commit" on stdout, which GitError would lose.
+    // `diff --cached --quiet` exits 0 when the index matches HEAD, 1 when it differs.
+    const nothingStaged = await this.git(['diff', '--cached', '--quiet']).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof GitError && error.exitCode === 1) return false;
+        throw error;
+      },
+    );
+    if (nothingStaged) throw new Error('Nothing is staged to commit.');
+    await this.git(['commit', '--quiet', '-m', message]);
+  }
+
+  /**
+   * Resets paths in the index to HEAD; before the first commit, removes them
+   * from it. No paths unstages everything.
+   */
+  async unstage(paths: readonly string[]): Promise<void> {
+    await this.git([
+      '--literal-pathspecs',
+      'reset',
+      '-q',
+      ...(paths.length ? ['--', ...paths] : []),
+    ]);
+  }
 
   async checkout(target: string, options: { detach?: boolean } = {}): Promise<void> {
     await this.git(['switch', ...(options.detach ? ['--detach'] : []), '--end-of-options', target]);

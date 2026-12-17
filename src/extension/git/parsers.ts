@@ -11,6 +11,8 @@ import type {
   FileStatus,
   Ref,
   TagSummary,
+  WorkingChange,
+  WorkingChanges,
 } from '../../shared/model.ts';
 
 const RS = '\x1e'; // record separator
@@ -127,6 +129,48 @@ export function countStatusEntries(output: string): number {
     if (entry[0] === 'R' || entry[0] === 'C') i++;
   }
   return count;
+}
+
+/** Index/worktree pairs `git status` uses for unmerged paths. */
+const CONFLICTS = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
+
+/**
+ * Parses `git status --porcelain=v1 -z` into staged and unstaged changes.
+ * Each entry is `XY path`, where X is the index status and Y the worktree
+ * status; renames and copies are followed by their original path.
+ */
+export function parseStatus(output: string): WorkingChanges {
+  const staged: WorkingChange[] = [];
+  const unstaged: WorkingChange[] = [];
+  const tokens = output.split(NUL);
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    if (!entry || entry.length < 4) continue;
+    const x = entry[0] ?? ' ';
+    const y = entry[1] ?? ' ';
+    const path = entry.slice(3);
+    const oldPath = 'RC'.includes(x) || 'RC'.includes(y) ? tokens[++i] : undefined;
+
+    if (x === '?') {
+      unstaged.push({ path, status: '?' });
+      continue;
+    }
+    if (x === '!') continue;
+    if (CONFLICTS.has(x + y)) {
+      unstaged.push({ path, status: 'U' });
+      continue;
+    }
+    if (isFileStatus(x)) staged.push({ path, status: x, ...(oldPath && { oldPath }) });
+    // Worktree renames only appear for intent-to-add files; show them as edits.
+    if (isFileStatus(y)) unstaged.push({ path, status: y === 'R' || y === 'C' ? 'A' : y });
+  }
+  return { staged, unstaged };
+}
+
+function isFileStatus(code: string): code is FileStatus {
+  return (
+    code === 'A' || code === 'M' || code === 'D' || code === 'R' || code === 'C' || code === 'T'
+  );
 }
 
 /** Parses `git ls-files -z` output. */

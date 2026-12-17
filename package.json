@@ -2,7 +2,7 @@
   "name": "gitbough",
   "displayName": "GitBough",
   "description": "A beautiful, theme-aware Git graph for VS Code — plus a branches overview and file history timeline.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "JG-caasidev",
   "license": "MIT",
   "type": "module",
@@ -152,24 +152,13 @@
     "views": {
       "gitbough": [
         {
+          "type": "webview",
           "id": "gitbough.launcher",
           "name": "GitBough",
           "icon": "media/activitybar.svg"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "gitbough.launcher",
-        "contents": "[$(git-commit) Show GitBough](command:gitbough.show)\n[$(git-branch) Show Branches](command:gitbough.showBranches)\n[$(history) Show File History](command:gitbough.showFileHistory)",
-        "when": "gitOpenRepositoryCount != 0"
-      },
-      {
-        "view": "gitbough.launcher",
-        "contents": "No Git repository is open in this workspace.",
-        "when": "gitOpenRepositoryCount == 0"
-      }
-    ],
     "menus": {
       "commandPalette": [
         {
