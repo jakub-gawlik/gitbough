@@ -220,6 +220,52 @@ describe('Repository (real git)', () => {
       expect(names).not.toContain('tag:light');
     });
   });
+
+  it('merges a branch into the current one', async () => {
+    await withFixture(async ({ repo, git, commit }) => {
+      git('switch', '-q', '-c', 'topic');
+      commit('topic.txt', 'topic\n', 'Topic work');
+      git('switch', '-q', 'main');
+
+      await expect(repo.merge('topic', 'ff-only')).resolves.toBe('merged');
+      expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'topic'));
+      await expect(repo.merge('topic', 'default')).resolves.toBe('up-to-date');
+    });
+  });
+
+  it('records a merge commit with no-ff and refuses a diverged ff-only', async () => {
+    await withFixture(async ({ repo, git, commit }) => {
+      git('switch', '-q', '-c', 'topic');
+      commit('topic.txt', 'topic\n', 'Topic work');
+      git('switch', '-q', 'main');
+      commit('main.txt', 'main\n', 'Main work');
+
+      await expect(repo.merge('topic', 'ff-only')).rejects.toThrow(/fast-forward/i);
+      await expect(repo.merge('topic', 'no-ff')).resolves.toBe('merged');
+      expect(git('rev-list', '--parents', '-n1', 'HEAD').split(' ')).toHaveLength(3);
+      expect(git('log', '-1', '--format=%s')).toBe("Merge branch 'topic'");
+    });
+  });
+
+  it('leaves conflicts in progress and can abort them', async () => {
+    await withFixture(async ({ repo, git, commit }) => {
+      const before = git('rev-parse', 'HEAD');
+      git('switch', '-q', '-c', 'topic');
+      commit('readme.md', 'topic version\n', 'Topic readme');
+      git('switch', '-q', 'main');
+      commit('readme.md', 'main version\n', 'Main readme');
+      const mainHead = git('rev-parse', 'HEAD');
+      expect(mainHead).not.toBe(before);
+
+      await expect(repo.merge('topic', 'default')).resolves.toBe('conflicts');
+      await expect(repo.isMerging()).resolves.toBe(true);
+      await expect(repo.merge('topic', 'default')).rejects.toThrow(/already in progress/);
+
+      await repo.abortMerge();
+      await expect(repo.isMerging()).resolves.toBe(false);
+      expect(git('rev-parse', 'HEAD')).toBe(mainHead);
+    });
+  });
 });
 
 describe('Repository overviews (real git)', () => {

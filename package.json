@@ -2,7 +2,7 @@
   "name": "gitbough",
   "displayName": "GitBough",
   "description": "A beautiful, theme-aware Git graph for VS Code — plus a branches overview and file history timeline.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "JG-caasidev",
   "license": "MIT",
   "type": "module",
@@ -108,6 +108,10 @@
         "title": "Delete Branch…"
       },
       {
+        "command": "gitbough.branch.merge",
+        "title": "Merge into Current Branch…"
+      },
+      {
         "command": "gitbough.branch.push",
         "title": "Push Branch"
       },
@@ -126,6 +130,10 @@
       {
         "command": "gitbough.remoteBranch.delete",
         "title": "Delete Remote Branch…"
+      },
+      {
+        "command": "gitbough.remoteBranch.merge",
+        "title": "Merge into Current Branch…"
       },
       {
         "command": "gitbough.tag.push",
@@ -198,6 +206,10 @@
           "when": "false"
         },
         {
+          "command": "gitbough.branch.merge",
+          "when": "false"
+        },
+        {
           "command": "gitbough.branch.push",
           "when": "false"
         },
@@ -215,6 +227,10 @@
         },
         {
           "command": "gitbough.remoteBranch.delete",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.remoteBranch.merge",
           "when": "false"
         },
         {
@@ -279,6 +295,11 @@
           "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch' && !isCurrentBranch"
         },
         {
+          "command": "gitbough.branch.merge",
+          "group": "2_merge@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch' && !isCurrentBranch"
+        },
+        {
           "command": "gitbough.branch.pull",
           "group": "3_sync@1",
           "when": "webviewId == 'gitbough.graph' && webviewSection == 'branch' && isCurrentBranch && hasUpstream"
@@ -306,6 +327,11 @@
         {
           "command": "gitbough.remoteBranch.checkout",
           "group": "1_checkout@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'remoteBranch'"
+        },
+        {
+          "command": "gitbough.remoteBranch.merge",
+          "group": "2_merge@1",
           "when": "webviewId == 'gitbough.graph' && webviewSection == 'remoteBranch'"
         },
         {
