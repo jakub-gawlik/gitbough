@@ -15,6 +15,8 @@ import type {
   FileHistory,
   GraphData,
   GraphQuery,
+  OperationAction,
+  OperationState,
   Ref,
   RepoChanges,
   RepoInfo,
@@ -66,6 +68,9 @@ export type HostRequests = {
   'file/history': { params: { repo: string; path: string; limit: number }; result: FileHistory };
   /** Opens a native picker over the repository's tracked files. */
   'file/pick': { params: { repo: string }; result: string | null };
+  /** The merge, rebase, cherry-pick or revert that is unfinished, if any. */
+  'repo/operation': { params: { repo: string }; result: OperationState | null };
+  'operation/run': { params: { repo: string; action: OperationAction }; result: void };
   'command/run': { params: { command: RunnableCommand; context: CommandContext }; result: void };
 };
 
@@ -112,6 +117,7 @@ export type ChangeArea = 'staged' | 'unstaged';
 export type SidebarHostRequests = {
   /** Commits what is staged. Rejects (and keeps the draft) when Git refuses. */
   'changes/commit': { params: { repo: string; message: string }; result: void };
+  'operation/run': { params: { repo: string; action: OperationAction }; result: void };
 };
 
 /** Fire-and-forget messages from the sidebar to the host. */

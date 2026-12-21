@@ -206,4 +206,24 @@ export interface WorkingChanges {
 
 export interface RepoChanges extends WorkingChanges {
   readonly repo: RepoInfo;
+  readonly operation?: OperationState;
 }
+
+// ── Unfinished operations ─────────────────────────────────────────────────
+
+/** Git operations that can stop halfway and wait for the person. Also the Git subcommand's name. */
+export type OperationKind = 'merge' | 'rebase' | 'cherry-pick' | 'revert';
+
+export interface OperationState {
+  readonly kind: OperationKind;
+  /** What is being applied, e.g. `a1b2c3d Fix login` or `feature/login`. */
+  readonly detail?: string;
+  /** Files that still have conflicts. Zero means it can continue. */
+  readonly conflicts: number;
+  /** For a rebase: which commit of how many it stopped at. */
+  readonly progress?: { readonly step: number; readonly total: number };
+}
+
+export const OPERATION_ACTIONS = ['continue', 'skip', 'abort', 'resolve'] as const;
+/** `resolve` opens Source Control; the others are passed to Git. */
+export type OperationAction = (typeof OPERATION_ACTIONS)[number];

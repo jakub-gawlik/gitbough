@@ -5,11 +5,20 @@
  */
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import type { ActiveFile, RepoInfo, ViewId, ViewSettings } from '../../shared/model.ts';
+import type {
+  ActiveFile,
+  OperationAction,
+  OperationState,
+  RepoInfo,
+  ViewId,
+  ViewSettings,
+} from '../../shared/model.ts';
 import { host, persisted } from '../lib/host.ts';
 import { type IconName, icon } from '../lib/icons.ts';
 import { tokens } from '../lib/styles.ts';
+import type { OperationBannerEvents } from './operation-banner.ts';
 import { DEFAULT_SETTINGS, type RepoView } from './views/repo-view.ts';
+import './operation-banner.ts';
 import './views/branches-view.ts';
 import './views/graph-view.ts';
 import './views/history-view.ts';
@@ -38,6 +47,10 @@ export class App extends LitElement {
   @state() private accessor historyFile: ActiveFile | undefined;
   @state() private accessor fetching = false;
   @state() private accessor initialised = false;
+  @state() private accessor operation: OperationState | undefined;
+  @state() private accessor operating = false;
+
+  #operationRequest = 0;
 
   #unsubscribe: (() => void)[] = [];
 
@@ -70,7 +83,9 @@ export class App extends LitElement {
         this.settings = settings;
       }),
       host.on('graph/invalidate', ({ repo }) => {
-        if (repo === this.repo) for (const view of this.#views()) view.invalidate();
+        if (repo !== this.repo) return;
+        for (const view of this.#views()) view.invalidate();
+        void this.#loadOperation();
       }),
       host.on('view/show', ({ view, file }) => this.#showView(view, file)),
       host.on('editor/active', ({ file }) => {
@@ -90,6 +105,13 @@ export class App extends LitElement {
   override render(): TemplateResult {
     return html`
       ${this.#renderHeader()}
+      <gitbough-operation-banner
+        resolvable
+        .operation=${this.operation}
+        ?busy=${this.operating}
+        @operation-action=${(e: CustomEvent<OperationBannerEvents['operation-action']>) =>
+          void this.#operate(e.detail.action)}
+      ></gitbough-operation-banner>
       <div class="views">
         ${this.initialised ? this.#renderViews() : nothing}
       </div>
@@ -128,7 +150,7 @@ export class App extends LitElement {
       <button class="icon" title="Fetch from all remotes" ?disabled=${this.fetching || !this.repo} @click=${this.#fetch}>
         ${icon(this.fetching ? 'loading' : 'cloud-download', this.fetching ? 'spin' : '')}
       </button>
-      <button class="icon" title="Refresh" ?disabled=${!this.repo} @click=${() => this.#activeView()?.reload()}>
+      <button class="icon" title="Refresh" ?disabled=${!this.repo} @click=${this.#refresh}>
         ${icon('refresh')}
       </button>
     </header>`;
@@ -173,7 +195,9 @@ export class App extends LitElement {
     this.repo = repo;
     if (this.historyFile && this.historyFile.repo !== repo) this.historyFile = undefined;
     persisted.update({ repo });
+    this.operation = undefined;
     if (repo) host.notify('repo/selected', { repo });
+    void this.#loadOperation();
   }
 
   #showView(view: ViewId, file?: ActiveFile): void {
@@ -201,6 +225,34 @@ export class App extends LitElement {
     this.#showView('graph');
     await this.updateComplete;
     await this.renderRoot.querySelector('gitbough-graph-view')?.revealCommit(hash);
+  }
+
+  #refresh = (): void => {
+    this.#activeView()?.reload();
+    void this.#loadOperation();
+  };
+
+  async #loadOperation(): Promise<void> {
+    const request = ++this.#operationRequest;
+    let operation: OperationState | null = null;
+    try {
+      if (this.repo) operation = await host.request('repo/operation', { repo: this.repo });
+    } catch {
+      // The views report a repository that cannot be read.
+    }
+    if (request === this.#operationRequest) this.operation = operation ?? undefined;
+  }
+
+  async #operate(action: OperationAction): Promise<void> {
+    this.operating = true;
+    try {
+      await host.request('operation/run', { repo: this.repo, action });
+    } catch {
+      // The host has shown why.
+    } finally {
+      this.operating = false;
+      void this.#loadOperation();
+    }
   }
 
   #fetch = async (): Promise<void> => {

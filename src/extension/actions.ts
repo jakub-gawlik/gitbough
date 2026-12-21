@@ -4,13 +4,21 @@
  * double-clicking a branch.
  */
 import * as vscode from 'vscode';
-import type { Ref } from '../shared/model.ts';
+import type { OperationAction, Ref } from '../shared/model.ts';
 import { GitError } from './git/cli.ts';
 import type { GitService } from './git/gitService.ts';
-import type { MergeMode, MergeOutcome, Repository } from './git/repository.ts';
+import type {
+  ApplyOutcome,
+  DeletedRef,
+  MergeMode,
+  MergeOutcome,
+  Repository,
+  ResetMode,
+} from './git/repository.ts';
 import { confirm, pickNameAndAction, pickRemote, pickRemotes } from './ui/prompts.ts';
 
 const short = (hash: string): string => hash.slice(0, 7);
+const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 export class Actions {
   private readonly git: GitService;
@@ -75,6 +83,200 @@ export class Actions {
       if (message === undefined) return;
     }
     await this.#mutate(root, (r) => r.createTag(result.name, hash, message));
+  }
+
+  // ── History ────────────────────────────────────────────────────────────
+
+  async cherryPick(root: string, hash: string, subject: string): Promise<void> {
+    const branch = await this.#currentBranch(root, 'cherry-picking');
+    const mainline = await this.#pickMainline(root, hash, 'Cherry-pick');
+    if (mainline === null) return;
+    const ok = await confirm(
+      `Cherry-pick ${short(hash)} onto "${branch}"?`,
+      `A copy of "${subject}" will be committed on "${branch}".`,
+      'Cherry-Pick',
+    );
+    if (!ok) return;
+    const outcome = await this.#apply(root, (repo) => repo.cherryPick(hash, mainline));
+    if (outcome === 'done') {
+      vscode.window.setStatusBarMessage(
+        `$(check) Cherry-picked ${short(hash)} onto "${branch}"`,
+        4000,
+      );
+    } else if (outcome === 'empty') {
+      void vscode.window.showInformationMessage(
+        `"${branch}" already has the changes in ${short(hash)}. Nothing was committed.`,
+      );
+    } else if (outcome === 'conflicts') {
+      await this.#offerConflicts(root, `Cherry-picking ${short(hash)}`, 'Cherry-Pick');
+    }
+  }
+
+  async revertCommit(root: string, hash: string, subject: string): Promise<void> {
+    const branch = await this.#currentBranch(root, 'reverting');
+    const mainline = await this.#pickMainline(root, hash, 'Revert');
+    if (mainline === null) return;
+    const ok = await confirm(
+      `Revert ${short(hash)} on "${branch}"?`,
+      `A new commit will undo "${subject}". The original commit stays in the history.`,
+      'Revert',
+    );
+    if (!ok) return;
+    const outcome = await this.#apply(root, (repo) => repo.revert(hash, mainline));
+    if (outcome === 'done') {
+      vscode.window.setStatusBarMessage(`$(check) Reverted ${short(hash)} on "${branch}"`, 4000);
+    } else if (outcome === 'empty') {
+      void vscode.window.showInformationMessage(
+        `The changes in ${short(hash)} are already undone on "${branch}". Nothing was committed.`,
+      );
+    } else if (outcome === 'conflicts') {
+      await this.#offerConflicts(root, `Reverting ${short(hash)}`, 'Revert');
+    }
+  }
+
+  /** Moves the current branch to a commit. Only a hard reset can lose work, so only that asks twice. */
+  async resetTo(root: string, hash: string): Promise<void> {
+    const branch = await this.#currentBranch(root, 'resetting');
+    const items: (vscode.QuickPickItem & { mode: ResetMode })[] = [
+      {
+        label: '$(diff) Mixed',
+        description: 'git reset --mixed',
+        detail: 'Keep all changes in your files, unstaged',
+        mode: 'mixed',
+      },
+      {
+        label: '$(git-commit) Soft',
+        description: 'git reset --soft',
+        detail: 'Keep all changes, with those from the removed commits staged',
+        mode: 'soft',
+      },
+      {
+        label: '$(warning) Hard',
+        description: 'git reset --hard',
+        detail: 'Make your files match the commit and discard uncommitted changes',
+        mode: 'hard',
+      },
+    ];
+    const choice = await vscode.window.showQuickPick(items, {
+      title: `Reset "${branch}" to ${short(hash)}`,
+      placeHolder: 'Choose what happens to your changes',
+    });
+    if (!choice) return;
+
+    if (choice.mode === 'hard') {
+      const { commits, changedFiles } = await this.git.require(root).resetImpact(hash);
+      const detail = [
+        changedFiles > 0
+          ? `Uncommitted changes in ${plural(changedFiles, 'file')} will be lost. This cannot be undone.`
+          : 'You have no uncommitted changes to lose.',
+        ...(commits > 0 ? [`${plural(commits, 'commit')} will no longer be on "${branch}".`] : []),
+      ].join('\n\n');
+      const ok = await confirm(`Hard reset "${branch}" to ${short(hash)}?`, detail, 'Hard Reset');
+      if (!ok) return;
+    }
+
+    // `#mutate` reports a failure itself, so success is only known from inside.
+    let previous: string | undefined;
+    await this.#mutate(root, async (repo) => {
+      const { hash: head } = await repo.head();
+      await repo.reset(hash, choice.mode);
+      previous = head;
+    });
+    if (previous) {
+      vscode.window.setStatusBarMessage(
+        `$(check) Reset "${branch}" to ${short(hash)} (was ${short(previous)})`,
+        8000,
+      );
+    }
+  }
+
+  /** The banner's buttons. The banner shows the result, so there is nothing more to say on success. */
+  async runOperation(root: string, action: OperationAction): Promise<void> {
+    switch (action) {
+      case 'resolve':
+        await vscode.commands.executeCommand('workbench.view.scm');
+        return;
+      case 'abort': {
+        const operation = await this.git.require(root).operation();
+        if (!operation) return this.onDidMutate(this.git.require(root));
+        const ok = await confirm(
+          `Abort the ${operation.kind}?`,
+          'Everything goes back to how it was before it started. Conflicts you have resolved since then are lost.',
+          'Abort',
+        );
+        if (ok) await this.#mutate(root, (repo) => repo.abortOperation());
+        return;
+      }
+      case 'continue':
+      case 'skip': {
+        const outcome = await this.#apply(root, (repo) =>
+          action === 'continue' ? repo.continueOperation() : repo.skipOperation(),
+        );
+        if (outcome === 'empty') {
+          void vscode.window.showInformationMessage(
+            'There is nothing left to commit for this step. Choose Skip to leave it out.',
+          );
+        }
+        return;
+      }
+      default:
+        throw new Error(`Unknown action: ${String(action satisfies never)}`);
+    }
+  }
+
+  async #apply(
+    root: string,
+    operation: (repo: Repository) => Promise<ApplyOutcome>,
+  ): Promise<ApplyOutcome | undefined> {
+    let outcome: ApplyOutcome | undefined;
+    await this.#mutate(root, async (repo) => {
+      outcome = await operation(repo);
+    });
+    return outcome;
+  }
+
+  /** Dismissing this is fine: the banner keeps offering the same choices. */
+  async #offerConflicts(root: string, what: string, name: string): Promise<void> {
+    const resolve = 'Resolve in Source Control';
+    const abort = `Abort ${name}`;
+    const next = await vscode.window.showWarningMessage(
+      `${what} stopped with conflicts. Resolve and stage the files, then choose Continue in GitBough.`,
+      resolve,
+      abort,
+    );
+    if (next === resolve) await vscode.commands.executeCommand('workbench.view.scm');
+    if (next === abort) await this.#mutate(root, (repo) => repo.abortOperation());
+  }
+
+  async #currentBranch(root: string, doing: string): Promise<string> {
+    const { branch } = await this.git.require(root).head();
+    if (!branch) throw new Error(`Check out a branch first: ${doing} needs one to work on.`);
+    return branch;
+  }
+
+  /**
+   * For a merge commit, asks which parent its changes are measured from.
+   * `undefined` for other commits, `null` when cancelled.
+   */
+  async #pickMainline(
+    root: string,
+    hash: string,
+    verb: string,
+  ): Promise<number | undefined | null> {
+    const parents = await this.git.require(root).parentsOf(hash);
+    if (parents.length < 2) return undefined;
+    const choice = await vscode.window.showQuickPick(
+      parents.map((parent, i) => ({
+        label: `$(git-commit) ${short(parent.hash)} ${parent.subject}`,
+        description: i === 0 ? 'the branch merged into (usual choice)' : 'a branch that was merged',
+        mainline: i + 1,
+      })),
+      {
+        title: `${verb} merge commit ${short(hash)}`,
+        placeHolder: 'Which parent should its changes be compared with?',
+      },
+    );
+    return choice ? choice.mainline : null;
   }
 
   // ── Index ──────────────────────────────────────────────────────────────
@@ -157,8 +359,17 @@ export class Actions {
       'Delete',
     );
     if (!ok) return;
+    const remove = (force: boolean, options?: { reportErrors: boolean }): Promise<void> =>
+      this.#mutate(
+        root,
+        async (repo) => {
+          const deleted = await repo.deleteBranch(branch, force);
+          this.#offerUndo(root, deleted, `Deleted branch "${branch}"`);
+        },
+        options,
+      );
     try {
-      await this.#mutate(root, (repo) => repo.deleteBranch(branch, false), { reportErrors: false });
+      await remove(false, { reportErrors: false });
     } catch (error) {
       if (!(error instanceof GitError) || !/not fully merged/.test(error.stderr)) throw error;
       const force = await confirm(
@@ -166,7 +377,7 @@ export class Actions {
         'Its commits are not reachable from any other branch and may be lost. Delete it anyway?',
         'Force Delete',
       );
-      if (force) await this.#mutate(root, (repo) => repo.deleteBranch(branch, true));
+      if (force) await remove(true);
     }
   }
 
@@ -215,16 +426,7 @@ export class Actions {
     } else if (outcome === 'merged') {
       vscode.window.setStatusBarMessage(`$(check) Merged "${branch}" into "${current}"`, 4000);
     } else if (outcome === 'conflicts') {
-      const resolve = 'Resolve in Source Control';
-      const abort = 'Abort Merge';
-      const next = await vscode.window.showWarningMessage(
-        `Merging "${branch}" into "${current}" stopped with conflicts.`,
-        { detail: 'Resolve the conflicted files and commit, or abort to go back.' },
-        resolve,
-        abort,
-      );
-      if (next === resolve) await vscode.commands.executeCommand('workbench.view.scm');
-      if (next === abort) await this.#mutate(root, (r) => r.abortMerge());
+      await this.#offerConflicts(root, `Merging "${branch}" into "${current}"`, 'Merge');
     }
   }
 
@@ -327,7 +529,23 @@ export class Actions {
 
   async deleteTag(root: string, tag: string): Promise<void> {
     const ok = await confirm(`Delete tag "${tag}"?`, 'The tag will be removed locally.', 'Delete');
-    if (ok) await this.#mutate(root, (repo) => repo.deleteTag(tag));
+    if (!ok) return;
+    await this.#mutate(root, async (repo) => {
+      const deleted = await repo.deleteTag(tag);
+      this.#offerUndo(root, deleted, `Deleted tag "${tag}"`);
+    });
+  }
+
+  /** Not awaited by callers: the notification may stay open for a long time. */
+  #offerUndo(root: string, deleted: DeletedRef, message: string): void {
+    const undo = 'Undo';
+    const ask = async (): Promise<void> => {
+      const choice = await vscode.window.showInformationMessage(`${message}.`, undo);
+      if (choice === undo) await this.#mutate(root, (repo) => repo.restoreRef(deleted));
+    };
+    ask().catch((error: unknown) => {
+      void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+    });
   }
 
   // ── Repository ─────────────────────────────────────────────────────────

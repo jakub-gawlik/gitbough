@@ -137,6 +137,13 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
           this.#refreshSoon(0);
         }
       },
+      'operation/run': async ({ repo, action }) => {
+        try {
+          await this.#actions.runOperation(repo, action);
+        } finally {
+          this.#refreshSoon(0);
+        }
+      },
     };
   }
 
@@ -190,7 +197,8 @@ export class SidebarView implements vscode.WebviewViewProvider, vscode.Disposabl
     const repos = await Promise.all(
       this.#git.repositories.map(async (repo): Promise<RepoChanges> => {
         try {
-          return { repo: repo.info, ...(await repo.changes()) };
+          const [changes, operation] = await Promise.all([repo.changes(), repo.operation()]);
+          return { repo: repo.info, ...changes, ...(operation && { operation }) };
         } catch {
           // A repository mid-operation (e.g. a lock held) shows as empty until the next event.
           return { repo: repo.info, staged: [], unstaged: [] };

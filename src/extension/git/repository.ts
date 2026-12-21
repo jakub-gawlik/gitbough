@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   type BranchOverview,
@@ -9,6 +10,7 @@ import {
   type GraphData,
   type GraphQuery,
   type HeadState,
+  type OperationState,
   type Ref,
   type RepoInfo,
   UNCOMMITTED,
@@ -33,6 +35,26 @@ import {
 /** `default` fast-forwards when it can; `no-ff` always records a merge commit. */
 export type MergeMode = 'default' | 'no-ff' | 'ff-only';
 export type MergeOutcome = 'merged' | 'up-to-date' | 'conflicts';
+/** `empty`: the changes are already there, so there was nothing to commit. */
+export type ApplyOutcome = 'done' | 'conflicts' | 'empty';
+export type ResetMode = 'soft' | 'mixed' | 'hard';
+
+export interface ResetImpact {
+  /** Commits that would no longer be on the branch. */
+  readonly commits: number;
+  /** Tracked files with uncommitted changes, which a hard reset loses. */
+  readonly changedFiles: number;
+}
+
+/** What is needed to put a deleted branch or tag back. */
+export interface DeletedRef {
+  /** Full name, e.g. `refs/heads/topic`. */
+  readonly ref: string;
+  /** What it pointed at: for an annotated tag, the tag object and not its commit. */
+  readonly object: string;
+  /** Branch settings, which Git deletes with the branch. */
+  readonly upstream?: { readonly remote: string; readonly ref: string };
+}
 
 export interface GraphOptions {
   readonly showRemoteBranches: boolean;
@@ -50,6 +72,7 @@ export class Repository {
   readonly api: GitRepository;
   readonly #gitPath: string;
   #emptyTree: Promise<string> | undefined;
+  #gitDir: Promise<string> | undefined;
 
   constructor(api: GitRepository, gitPath: string) {
     this.api = api;
@@ -380,15 +403,7 @@ export class Repository {
    */
   async commit(message: string): Promise<void> {
     // Git explains "nothing to commit" on stdout, which GitError would lose.
-    // `diff --cached --quiet` exits 0 when the index matches HEAD, 1 when it differs.
-    const nothingStaged = await this.git(['diff', '--cached', '--quiet']).then(
-      () => true,
-      (error: unknown) => {
-        if (error instanceof GitError && error.exitCode === 1) return false;
-        throw error;
-      },
-    );
-    if (nothingStaged) throw new Error('Nothing is staged to commit.');
+    if (!(await this.#hasStaged())) throw new Error('Nothing is staged to commit.');
     await this.git(['commit', '--quiet', '-m', message]);
   }
 
@@ -421,8 +436,10 @@ export class Repository {
     await this.git(['branch', '-m', from, to]);
   }
 
-  async deleteBranch(name: string, force: boolean): Promise<void> {
+  async deleteBranch(name: string, force: boolean): Promise<DeletedRef> {
+    const deleted = await this.#describeRef(`refs/heads/${name}`);
     await this.git(['branch', force ? '-D' : '-d', name]);
+    return deleted;
   }
 
   /**
@@ -430,37 +447,246 @@ export class Repository {
    * error: the merge is left in progress for the person to resolve.
    */
   async merge(ref: string, mode: MergeMode): Promise<MergeOutcome> {
-    if (await this.isMerging()) {
-      throw new Error('A merge is already in progress. Finish or abort it first.');
-    }
+    await this.#requireIdle();
     const flags = { default: [], 'no-ff': ['--no-ff'], 'ff-only': ['--ff-only'] }[mode];
     let stdout: string;
     try {
       stdout = await this.git(['merge', '--no-edit', ...flags, '--end-of-options', ref]);
     } catch (error) {
-      if (await this.isMerging()) return 'conflicts';
+      if ((await this.#conflictCount()) > 0) return 'conflicts';
       throw error;
     }
     return /Already up.to.date/i.test(stdout) ? 'up-to-date' : 'merged';
   }
 
-  async abortMerge(): Promise<void> {
-    await this.git(['merge', '--abort']);
+  /** Copies a commit onto the current branch. A merge commit needs `mainline`, the parent to compare with. */
+  async cherryPick(hash: string, mainline?: number): Promise<ApplyOutcome> {
+    return this.#apply('cherry-pick', hash, mainline);
   }
 
-  async isMerging(): Promise<boolean> {
-    const out = await this.git(['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'], {
-      okCodes: [0, 1],
-    });
-    return out.trim() !== '';
+  /** Adds a commit that undoes another. A merge commit needs `mainline`, the parent to go back to. */
+  async revert(hash: string, mainline?: number): Promise<ApplyOutcome> {
+    return this.#apply('revert', hash, mainline);
+  }
+
+  async #apply(
+    kind: 'cherry-pick' | 'revert',
+    hash: string,
+    mainline: number | undefined,
+  ): Promise<ApplyOutcome> {
+    requireHash(hash);
+    await this.#requireIdle();
+    const args = [
+      kind,
+      ...(kind === 'revert' ? ['--no-edit'] : []),
+      ...(mainline === undefined ? [] : ['-m', String(mainline)]),
+      hash,
+    ];
+    const outcome = await this.#stoppable(args);
+    // An empty cherry-pick waits for an answer. Nothing was applied, so just forget it.
+    if (outcome === 'empty' && (await this.operation())) await this.git([kind, '--quit']);
+    return outcome;
+  }
+
+  /** Runs a command that may stop for conflicts, or because it has nothing to commit. */
+  async #stoppable(args: readonly string[]): Promise<ApplyOutcome> {
+    try {
+      await this.git(args);
+      return 'done';
+    } catch (error) {
+      if ((await this.#conflictCount()) > 0) return 'conflicts';
+      // Exit code 1 with an index equal to HEAD means there was nothing to commit.
+      // Anything else (a failed hook or signature, say) is a real error.
+      if (error instanceof GitError && error.exitCode === 1 && !(await this.#hasStaged())) {
+        return 'empty';
+      }
+      throw error;
+    }
+  }
+
+  /** Moves the current branch to a commit. `hard` also throws away uncommitted changes. */
+  async reset(hash: string, mode: ResetMode): Promise<void> {
+    requireHash(hash);
+    await this.#requireIdle();
+    await this.git(['reset', '--quiet', `--${mode}`, hash, '--']);
+  }
+
+  /** What a reset to `hash` would affect. */
+  async resetImpact(hash: string): Promise<ResetImpact> {
+    requireHash(hash);
+    const [commits, status] = await Promise.all([
+      this.git(['rev-list', '--count', `${hash}..HEAD`, '--']),
+      // A hard reset leaves untracked files alone.
+      this.git(['status', '--porcelain=v1', '-z', '--untracked-files=no']),
+    ]);
+    return { commits: Number(commits.trim()), changedFiles: countStatusEntries(status) };
+  }
+
+  /** A commit's parents with their subjects, first parent first. */
+  async parentsOf(hash: string): Promise<{ hash: string; subject: string }[]> {
+    requireHash(hash);
+    const parents = (await this.git(['log', '-1', '--format=%P', hash, '--'])).trim();
+    if (!parents) return [];
+    const output = await this.git([
+      'log',
+      '--no-walk=unsorted',
+      '--format=%H%x1f%s',
+      ...parents.split(' '),
+      '--',
+    ]);
+    return output
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const [parent = '', subject = ''] = line.split('\x1f');
+        return { hash: parent, subject };
+      });
+  }
+
+  // ── Unfinished operations ─────────────────────────────────────────────
+
+  /** The merge, rebase, cherry-pick or revert that stopped halfway, if any. */
+  async operation(): Promise<OperationState | undefined> {
+    const found = await this.#findOperation();
+    return found && { ...found, conflicts: await this.#conflictCount() };
+  }
+
+  /** Git keeps its progress as files in the Git directory, and has no command that reports it. */
+  async #findOperation(): Promise<Omit<OperationState, 'conflicts'> | undefined> {
+    this.#gitDir ??= this.git(['rev-parse', '--absolute-git-dir']).then((out) => out.trim());
+    let dir: string;
+    try {
+      dir = await this.#gitDir;
+    } catch (error) {
+      this.#gitDir = undefined;
+      throw error;
+    }
+    const read = async (...parts: string[]): Promise<string | undefined> => {
+      try {
+        return (await readFile(path.join(dir, ...parts), 'utf8')).trim();
+      } catch {
+        return undefined;
+      }
+    };
+
+    // First: a rebase uses the other operations' files for its own steps.
+    for (const [folder, stepFile, totalFile] of [
+      ['rebase-merge', 'msgnum', 'end'],
+      ['rebase-apply', 'next', 'last'],
+    ] as const) {
+      const branch = await read(folder, 'head-name');
+      // `git am` also uses rebase-apply, but has no head-name.
+      if (branch === undefined) continue;
+      const step = Number(await read(folder, stepFile));
+      const total = Number(await read(folder, totalFile));
+      return {
+        kind: 'rebase',
+        ...(branch.startsWith('refs/heads/') && { detail: branch.slice('refs/heads/'.length) }),
+        ...(step > 0 && total > 0 && { progress: { step, total } }),
+      };
+    }
+
+    if (await read('MERGE_HEAD')) {
+      const subject = (await read('MERGE_MSG'))?.split('\n')[0];
+      return { kind: 'merge', ...(subject && { detail: subject }) };
+    }
+    for (const [kind, file] of [
+      ['cherry-pick', 'CHERRY_PICK_HEAD'],
+      ['revert', 'REVERT_HEAD'],
+    ] as const) {
+      const hash = await read(file);
+      if (!hash) continue;
+      const detail = (await this.git(['log', '-1', '--format=%h %s', hash, '--'])).trim();
+      return { kind, ...(detail && { detail }) };
+    }
+    // Several commits picked in a terminal: between two of them only the to-do list remains.
+    const next = (await read('sequencer', 'todo'))?.split(' ')[0];
+    if (next === 'pick') return { kind: 'cherry-pick' };
+    if (next === 'revert') return { kind: 'revert' };
+    return undefined;
+  }
+
+  /** Finishes the operation, or goes on until it stops again. */
+  async continueOperation(): Promise<ApplyOutcome> {
+    const { kind, conflicts } = await this.#requireOperation();
+    if (conflicts > 0) {
+      const files = conflicts === 1 ? '1 file still has' : `${conflicts} files still have`;
+      throw new Error(`${files} conflicts. Resolve and stage first.`);
+    }
+    return this.#stoppable([kind, '--continue']);
+  }
+
+  /** Leaves out the commit the operation stopped at and goes on. */
+  async skipOperation(): Promise<ApplyOutcome> {
+    const { kind } = await this.#requireOperation();
+    if (kind === 'merge') throw new Error('A merge has no step to skip. Abort it instead.');
+    return this.#stoppable([kind, '--skip']);
+  }
+
+  /** Goes back to how things were before the operation started. */
+  async abortOperation(): Promise<void> {
+    const { kind } = await this.#requireOperation();
+    await this.git([kind, '--abort']);
+  }
+
+  async #requireOperation(): Promise<OperationState> {
+    const operation = await this.operation();
+    if (!operation) throw new Error('There is no unfinished operation.');
+    return operation;
+  }
+
+  async #requireIdle(): Promise<void> {
+    const operation = await this.#findOperation();
+    if (operation) {
+      throw new Error(`A ${operation.kind} is already in progress. Finish or abort it first.`);
+    }
+  }
+
+  async #conflictCount(): Promise<number> {
+    return parsePathList(await this.git(['diff', '--name-only', '--diff-filter=U', '-z'])).length;
+  }
+
+  async #hasStaged(): Promise<boolean> {
+    // Exits 0 when the index matches HEAD, 1 when it differs.
+    try {
+      await this.git(['diff', '--cached', '--quiet']);
+      return false;
+    } catch (error) {
+      if (error instanceof GitError && error.exitCode === 1) return true;
+      throw error;
+    }
   }
 
   async createTag(name: string, at: string, message?: string): Promise<void> {
     await this.git(message ? ['tag', '-a', name, '-m', message, at] : ['tag', name, at]);
   }
 
-  async deleteTag(name: string): Promise<void> {
+  async deleteTag(name: string): Promise<DeletedRef> {
+    const deleted = await this.#describeRef(`refs/tags/${name}`);
     await this.git(['tag', '-d', name]);
+    return deleted;
+  }
+
+  async #describeRef(ref: string): Promise<DeletedRef> {
+    const output = await this.git([
+      'for-each-ref',
+      '--format=%(objectname)%1f%(upstream:remotename)%1f%(upstream:remoteref)',
+      ref,
+    ]);
+    const [object, remote, remoteRef] = output.trimEnd().split('\x1f');
+    if (!object) throw new Error(`${ref} does not exist`);
+    return { ref, object, ...(remote && remoteRef && { upstream: { remote, ref: remoteRef } }) };
+  }
+
+  /** Puts back a deleted branch or tag. Fails if the name has been taken since. */
+  async restoreRef({ ref, object, upstream }: DeletedRef): Promise<void> {
+    // The empty old value means "only if it does not exist".
+    await this.git(['update-ref', '-m', 'GitBough: undo delete', ref, object, '']);
+    if (upstream) {
+      const section = `branch.${ref.slice('refs/heads/'.length)}`;
+      await this.git(['config', `${section}.remote`, upstream.remote]);
+      await this.git(['config', `${section}.merge`, upstream.ref]);
+    }
   }
 
   async isValidRefName(name: string, kind: 'branch' | 'tag'): Promise<boolean> {
@@ -517,6 +743,11 @@ async function mapLimit<T>(
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** Guards commands that have no `--end-of-options`: only a full hash gets through. */
+function requireHash(hash: string): void {
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(hash)) throw new Error(`Not a commit hash: ${hash}`);
 }
 
 /** Full ref name, e.g. `refs/remotes/origin/main`. */

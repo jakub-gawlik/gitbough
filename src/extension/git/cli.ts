@@ -53,7 +53,14 @@ export function runGit(
         maxBuffer: 256 * 1024 * 1024,
         windowsHide: true,
         ...(options.signal ? { signal: options.signal } : {}),
-        env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
+        env: {
+          ...process.env,
+          LC_ALL: 'C',
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_OPTIONAL_LOCKS: '0',
+          // Git's built-in "accept the message as it is". `--continue` would otherwise wait for an editor.
+          GIT_EDITOR: ':',
+        },
       },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === 'number' ? error.code : null) : 0;

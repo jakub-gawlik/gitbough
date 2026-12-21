@@ -258,12 +258,217 @@ describe('Repository (real git)', () => {
       expect(mainHead).not.toBe(before);
 
       await expect(repo.merge('topic', 'default')).resolves.toBe('conflicts');
-      await expect(repo.isMerging()).resolves.toBe(true);
+      await expect(repo.operation()).resolves.toMatchObject({ kind: 'merge', conflicts: 1 });
       await expect(repo.merge('topic', 'default')).rejects.toThrow(/already in progress/);
 
-      await repo.abortMerge();
-      await expect(repo.isMerging()).resolves.toBe(false);
+      await repo.abortOperation();
+      await expect(repo.operation()).resolves.toBeUndefined();
       expect(git('rev-parse', 'HEAD')).toBe(mainHead);
+    });
+  });
+});
+
+/** `main` and `topic` both change readme.md, so applying one to the other conflicts. Ends on `main`. */
+function diverge({ git, commit }: Fixture): { main: string; topic: string } {
+  // Commits made by the code under test need an identity and must not be signed.
+  git('config', 'user.name', 'Ada');
+  git('config', 'user.email', 'ada@example.com');
+  git('config', 'commit.gpgsign', 'false');
+  git('switch', '-q', '-c', 'topic');
+  commit('readme.md', 'topic version\n', 'Topic readme');
+  const topic = git('rev-parse', 'HEAD');
+  git('switch', '-q', 'main');
+  commit('readme.md', 'main version\n', 'Main readme');
+  return { main: git('rev-parse', 'HEAD'), topic };
+}
+
+describe('Repository history operations (real git)', () => {
+  const resolve = async ({ dir, repo }: Fixture, content: string): Promise<void> => {
+    writeFileSync(join(dir, 'readme.md'), content);
+    await repo.stage(['readme.md']);
+  };
+
+  it('cherry-picks a commit, and reports one that is already there', async () => {
+    await withFixture(async (fx) => {
+      diverge(fx);
+      fx.git('switch', '-q', 'topic');
+      fx.commit('extra.txt', 'extra\n', 'Add extra');
+      const extra = fx.git('rev-parse', 'HEAD');
+      fx.git('switch', '-q', 'main');
+
+      await expect(fx.repo.cherryPick(extra)).resolves.toBe('done');
+      expect(fx.git('log', '-1', '--format=%s')).toBe('Add extra');
+
+      const before = fx.git('rev-parse', 'HEAD');
+      writeFileSync(join(fx.dir, 'readme.md'), 'unrelated edit\n');
+      await expect(fx.repo.cherryPick(extra)).resolves.toBe('empty');
+      await expect(fx.repo.operation()).resolves.toBeUndefined();
+      expect(fx.git('rev-parse', 'HEAD')).toBe(before);
+      expect(fx.git('diff', '--name-only')).toBe('readme.md');
+    });
+  });
+
+  it('stops a cherry-pick on conflicts and continues once they are staged', async () => {
+    await withFixture(async (fx) => {
+      const { topic } = diverge(fx);
+      await expect(fx.repo.cherryPick(topic)).resolves.toBe('conflicts');
+      const operation = await fx.repo.operation();
+      expect(operation).toMatchObject({ kind: 'cherry-pick', conflicts: 1 });
+      expect(operation?.detail).toContain('Topic readme');
+      await expect(fx.repo.revert(topic)).rejects.toThrow(/cherry-pick is already in progress/);
+      await expect(fx.repo.reset(topic, 'hard')).rejects.toThrow(/already in progress/);
+      await expect(fx.repo.continueOperation()).rejects.toThrow(/1 file still has conflicts/);
+
+      await resolve(fx, 'both\n');
+      await expect(fx.repo.operation()).resolves.toMatchObject({ conflicts: 0 });
+      await expect(fx.repo.continueOperation()).resolves.toBe('done');
+      await expect(fx.repo.operation()).resolves.toBeUndefined();
+      expect(fx.git('log', '-1', '--format=%B')).toBe('Topic readme');
+    });
+  });
+
+  it('skips a cherry-pick that resolved to nothing', async () => {
+    await withFixture(async (fx) => {
+      const { main, topic } = diverge(fx);
+      await fx.repo.cherryPick(topic);
+      await resolve(fx, 'main version\n');
+      await expect(fx.repo.continueOperation()).resolves.toBe('empty');
+      await expect(fx.repo.skipOperation()).resolves.toBe('done');
+      await expect(fx.repo.operation()).resolves.toBeUndefined();
+      expect(fx.git('rev-parse', 'HEAD')).toBe(main);
+    });
+  });
+
+  it('reverts a commit, and can abort a revert that conflicts', async () => {
+    await withFixture(async (fx) => {
+      const { main } = diverge(fx);
+      await expect(fx.repo.revert(main)).resolves.toBe('done');
+      expect(fx.git('log', '-1', '--format=%s')).toBe('Revert "Main readme"');
+      await expect(fx.repo.revert(main)).resolves.toBe('empty');
+
+      fx.commit('readme.md', 'newer\n', 'Newer readme');
+      const head = fx.git('rev-parse', 'HEAD');
+      await expect(fx.repo.revert(main)).resolves.toBe('conflicts');
+      await expect(fx.repo.operation()).resolves.toMatchObject({ kind: 'revert', conflicts: 1 });
+      await fx.repo.abortOperation();
+      await expect(fx.repo.operation()).resolves.toBeUndefined();
+      expect(fx.git('rev-parse', 'HEAD')).toBe(head);
+    });
+  });
+
+  it('continues a revert and a merge after conflicts', async () => {
+    await withFixture(async (fx) => {
+      const { main, topic } = diverge(fx);
+      await expect(fx.repo.merge('topic', 'default')).resolves.toBe('conflicts');
+      await resolve(fx, 'merged\n');
+      await expect(fx.repo.continueOperation()).resolves.toBe('done');
+      expect(fx.git('rev-list', '--parents', '-n1', 'HEAD').split(' ').slice(1)).toEqual([
+        main,
+        topic,
+      ]);
+      expect(fx.git('log', '-1', '--format=%B')).not.toContain('#');
+
+      await expect(fx.repo.revert(main)).resolves.toBe('conflicts');
+      await resolve(fx, 'after revert\n');
+      await expect(fx.repo.continueOperation()).resolves.toBe('done');
+      expect(fx.git('log', '-1', '--format=%s')).toBe('Revert "Main readme"');
+    });
+  });
+
+  it('needs a parent to revert a merge commit', async () => {
+    await withFixture(async (fx) => {
+      diverge(fx);
+      const merge = fx.git('rev-parse', 'v1.0.0^{}');
+      const parents = await fx.repo.parentsOf(merge);
+      expect(parents.map((p) => p.subject)).toEqual(['Update readme', 'Add feature']);
+      await expect(fx.repo.revert(merge)).rejects.toThrow(/is a merge/);
+      await expect(fx.repo.revert(merge, 1)).resolves.toBe('done');
+      expect(fx.git('ls-files')).toBe('readme.md');
+    });
+  });
+
+  it('reports a rebase started elsewhere and takes it to the end', async () => {
+    await withFixture(async (fx) => {
+      diverge(fx);
+      fx.git('switch', '-q', 'topic');
+      fx.commit('readme.md', 'topic again\n', 'Topic again');
+      expect(() => fx.git('rebase', 'main')).toThrow();
+      await expect(fx.repo.operation()).resolves.toEqual({
+        kind: 'rebase',
+        detail: 'topic',
+        conflicts: 1,
+        progress: { step: 1, total: 2 },
+      });
+      await resolve(fx, 'first\n');
+      await expect(fx.repo.continueOperation()).resolves.toBe('conflicts');
+      await expect(fx.repo.operation()).resolves.toMatchObject({ progress: { step: 2, total: 2 } });
+      await fx.repo.skipOperation();
+      await expect(fx.repo.operation()).resolves.toBeUndefined();
+      expect(fx.git('branch', '--show-current')).toBe('topic');
+    });
+  });
+
+  it('reports a failed commit as an error, not as conflicts', async () => {
+    await withFixture(async (fx) => {
+      diverge(fx);
+      fx.git('switch', '-q', 'topic');
+      fx.commit('extra.txt', 'extra\n', 'Add extra');
+      const extra = fx.git('rev-parse', 'HEAD');
+      fx.git('switch', '-q', 'main');
+      fx.git('config', 'commit.gpgsign', 'true');
+      fx.git('config', 'gpg.program', 'false');
+      await expect(fx.repo.cherryPick(extra)).rejects.toThrow(/sign/);
+      await expect(fx.repo.operation()).resolves.toMatchObject({
+        kind: 'cherry-pick',
+        conflicts: 0,
+      });
+    });
+  });
+
+  it('resets softly, mixed and hard, and says what is affected', async () => {
+    await withFixture(async (fx) => {
+      const { main } = diverge(fx);
+      const parent = fx.git('rev-parse', 'HEAD~1');
+      await fx.repo.reset(parent, 'soft');
+      expect(fx.git('diff', '--cached', '--name-only')).toBe('readme.md');
+
+      await fx.repo.reset(main, 'soft');
+      await fx.repo.reset(parent, 'mixed');
+      expect(fx.git('diff', '--cached', '--name-only')).toBe('');
+      expect(fx.git('diff', '--name-only')).toBe('readme.md');
+
+      await fx.repo.reset(main, 'mixed');
+      writeFileSync(join(fx.dir, 'readme.md'), 'dirty\n');
+      writeFileSync(join(fx.dir, 'untracked.txt'), 'kept\n');
+      await expect(fx.repo.resetImpact(parent)).resolves.toEqual({ commits: 1, changedFiles: 1 });
+      await fx.repo.reset(parent, 'hard');
+      expect(fx.git('rev-parse', 'HEAD')).toBe(parent);
+      expect(fx.git('status', '--porcelain')).toBe('?? untracked.txt');
+      await expect(fx.repo.reset('--hard', 'soft')).rejects.toThrow(/Not a commit hash/);
+    });
+  });
+
+  it('restores a deleted branch with its upstream, and an annotated tag', async () => {
+    await withFixture(async ({ repo, git }) => {
+      git('switch', '-q', '-c', 'team/topic', 'HEAD~1');
+      git('switch', '-q', 'main');
+      git('remote', 'add', 'origin', '.');
+      git('fetch', '-q', 'origin');
+      git('branch', '-q', '--set-upstream-to=origin/team/topic', 'team/topic');
+      const tip = git('rev-parse', 'team/topic');
+
+      const branch = await repo.deleteBranch('team/topic', true);
+      expect(() => git('rev-parse', '--verify', '-q', 'refs/heads/team/topic')).toThrow();
+      await repo.restoreRef(branch);
+      expect(git('rev-parse', 'team/topic')).toBe(tip);
+      expect(git('rev-parse', '--abbrev-ref', 'team/topic@{upstream}')).toBe('origin/team/topic');
+      await expect(repo.restoreRef(branch)).rejects.toThrow();
+
+      const object = git('rev-parse', 'v1.0.0');
+      const tag = await repo.deleteTag('v1.0.0');
+      await repo.restoreRef(tag);
+      expect(git('rev-parse', 'v1.0.0')).toBe(object);
+      expect(git('cat-file', '-t', 'v1.0.0')).toBe('tag');
     });
   });
 });

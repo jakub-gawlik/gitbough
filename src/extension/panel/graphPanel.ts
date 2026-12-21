@@ -239,6 +239,8 @@ export class GraphPanel implements vscode.Disposable {
       'file/history': ({ repo, path: file, limit }) =>
         this.#git.require(repo).fileHistory(file, limit),
       'file/pick': ({ repo }) => this.#pickFile(this.#git.require(repo)),
+      'repo/operation': async ({ repo }) => (await this.#git.require(repo).operation()) ?? null,
+      'operation/run': ({ repo, action }) => this.#actions.runOperation(repo, action),
       'command/run': async ({ command, context }) => {
         if (!(RUNNABLE_COMMANDS as readonly string[]).includes(command)) {
           throw new Error(`Command not allowed: ${command}`);
