@@ -2,7 +2,7 @@
   "name": "gitbough",
   "displayName": "GitBough",
   "description": "A beautiful, theme-aware Git graph for VS Code — plus a branches overview and file history timeline.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "JG-caasidev",
   "license": "MIT",
   "type": "module",
@@ -86,6 +86,18 @@
       {
         "command": "gitbough.commit.createTag",
         "title": "Create Tag Here…"
+      },
+      {
+        "command": "gitbough.commit.cherryPick",
+        "title": "Cherry-Pick onto Current Branch…"
+      },
+      {
+        "command": "gitbough.commit.revert",
+        "title": "Revert Commit…"
+      },
+      {
+        "command": "gitbough.commit.reset",
+        "title": "Reset Current Branch to Here…"
       },
       {
         "command": "gitbough.commit.copyHash",
@@ -186,6 +198,18 @@
           "when": "false"
         },
         {
+          "command": "gitbough.commit.cherryPick",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.commit.revert",
+          "when": "false"
+        },
+        {
+          "command": "gitbough.commit.reset",
+          "when": "false"
+        },
+        {
           "command": "gitbough.commit.copyHash",
           "when": "false"
         },
@@ -277,6 +301,21 @@
         {
           "command": "gitbough.commit.createTag",
           "group": "2_create@2",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.commit.cherryPick",
+          "group": "3_history@1",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.commit.revert",
+          "group": "3_history@2",
+          "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
+        },
+        {
+          "command": "gitbough.commit.reset",
+          "group": "4_reset@1",
           "when": "webviewId == 'gitbough.graph' && webviewSection == 'commit'"
         },
         {

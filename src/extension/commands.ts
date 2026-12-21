@@ -54,6 +54,9 @@ export function registerCommands(
     'gitbough.commit.checkout': (c) => actions.checkoutCommit(c.repo, c.hash),
     'gitbough.commit.createBranch': (c) => actions.createBranch(c.repo, c.hash),
     'gitbough.commit.createTag': (c) => actions.createTag(c.repo, c.hash),
+    'gitbough.commit.cherryPick': (c) => actions.cherryPick(c.repo, c.hash, c.subject),
+    'gitbough.commit.revert': (c) => actions.revertCommit(c.repo, c.hash, c.subject),
+    'gitbough.commit.reset': (c) => actions.resetTo(c.repo, c.hash),
     'gitbough.commit.copyHash': (c) => actions.copy(c.hash, 'commit hash'),
     'gitbough.commit.copySubject': (c) => actions.copy(c.subject, 'commit message'),
 

@@ -43,6 +43,8 @@ const handlers: { [M in keyof HostRequests]: (params: HostRequests[M]['params'])
   'branches/overview': () => repo.branchOverview(),
   'file/history': ({ path, limit }) => repo.fileHistory(path, limit),
   'file/pick': async () => (await repo.trackedFiles())[0] ?? null,
+  'repo/operation': async () => (await repo.operation()) ?? null,
+  'operation/run': ({ action }) => console.log(`[preview] operation ${action}`),
   'command/run': ({ command, context }) => console.log(`[preview] ${command}`, context),
 };
 

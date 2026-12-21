@@ -15,7 +15,10 @@ GitBough has three views, switched from the panel header:
 - **A clear commit graph.** Smooth lanes in your theme's own chart colours, with distinct markers for `HEAD`, merges and uncommitted changes.
 - **Readable refs.** Branch, remote and tag badges take the colour of their lane. When a remote branch is in sync with your local one, it shows as a small cloud on the local badge instead of a second badge.
 - **Commit details.** Click a commit to see its full message, author, parents and changed files with line stats. Files can be a compact folder tree or a list. Click a file to open VS Code's diff editor.
-- **Native context menus.** Right-click a commit or a badge to check it out, create a branch or tag, rename, delete, push, pull or copy.
+- **Native context menus.** Right-click a commit or a badge to check it out, create a branch or tag, merge, cherry-pick, revert, reset, rename, delete, push, pull or copy.
+- **Cherry-pick, revert and reset.** Apply a commit to the current branch, undo it with a new one, or move the branch to it. Before a hard reset, GitBough says how many files with uncommitted changes you would lose.
+- **Never stuck halfway.** When a merge, rebase, cherry-pick or revert stops, a banner says what is left to resolve and offers Continue, Skip and Abort. It also appears for operations started in a terminal.
+- **Undo a deletion.** Put back a local branch or tag you have just deleted.
 - **Search as you type.** Find commits by message, author, hash or ref. Use <kbd>Enter</kbd> and <kbd>Shift</kbd>+<kbd>Enter</kbd> to move between matches.
 - **Branch filter.** Show only the branches you choose, picked in a native multi-select.
 - **Fast on big repos.** The list is virtualised, and more commits load as you scroll.
@@ -35,6 +38,12 @@ GitBough has three views, switched from the panel header:
 - A summary card with the commit count, contributors, creation date and an activity chart.
 - Click an entry to see that change as a diff. Renames are labelled.
 - Opens from the editor tab, editor or Explorer context menu (**Show File History**), or from the panel.
+
+## Sidebar
+
+- Staged Changes and Changes for every open repository. Click a file to open its diff.
+- Stage or unstage one file or all of them, write a message and commit with <kbd>⌘Enter</kbd>/<kbd>Ctrl+Enter</kbd>.
+- The same banner for unfinished operations as in the panel.
 
 ## Opening GitBough
 
@@ -86,25 +95,11 @@ Design notes:
 
 ## Roadmap
 
-Where GitBough is heading after 0.3.0. The order matters more than the version numbers, and anything here can change.
+Where GitBough is heading after 0.4.0. The order matters more than the version numbers, and anything here can change.
 
 **Direction:** GitBough should be the calmest way to understand a repository's history and act on it without leaving VS Code. New features have to fit that: native menus and pickers, theme colours, no accounts, no telemetry.
 
 Sizes are relative: **S** is contained in one or two files, **M** crosses the host and webview, **L** needs new UI or a design decision.
-
-### 0.4: Act on commits safely
-
-The commit menu can check out, branch, tag and copy. This release adds the everyday history operations, and first the safety net they need.
-
-| Item                             | Size | Notes                                                                                                                                                                                 |
-| -------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operation in progress banner     | M    | Show when a merge, rebase, cherry-pick or revert is unfinished, with Continue and Abort. Today Abort is only offered in the conflict notification, so dismissing it loses the option. |
-| Cherry-pick                      | M    | Onto the current branch. Conflicts are an outcome, as they already are for merge.                                                                                                     |
-| Revert                           | M    | Merge commits need a choice of parent.                                                                                                                                                |
-| Reset current branch to here     | M    | Soft, mixed or hard. Hard says how many files with uncommitted changes will be lost.                                                                                                  |
-| Undo for branch and tag deletion | S    | Offer Undo after deleting, by recreating the ref at its old target.                                                                                                                   |
-
-**Done when:** each operation can be started, stopped on a conflict, and then finished or aborted entirely from GitBough, with tests against a real temporary repository.
 
 ### 0.5: Find and compare
 
@@ -142,7 +137,7 @@ The commit menu can check out, branch, tag and copy. This release adds the every
 
 | Item                        | Size | Notes                                                                            |
 | --------------------------- | ---- | -------------------------------------------------------------------------------- |
-| Rebase current branch onto… | M    | Uses the 0.4 banner for conflicts.                                               |
+| Rebase current branch onto… | M    | Uses the existing banner for conflicts.                                          |
 | Interactive rebase          | L    | Reorder, squash, reword and drop in a GitBough view. Needs its own design first. |
 | Force push with lease       | S    | Needed after a rebase. Never offer a plain force push.                           |
 

@@ -6,12 +6,20 @@
  */
 import { css, html, LitElement, nothing, type TemplateResult } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import type { RepoChanges, ViewId, WorkingChange, WorkingStatus } from '../../shared/model.ts';
+import type {
+  OperationAction,
+  RepoChanges,
+  ViewId,
+  WorkingChange,
+  WorkingStatus,
+} from '../../shared/model.ts';
 import type { ChangeArea } from '../../shared/protocol.ts';
 import { splitPath } from '../lib/format.ts';
 import { type IconName, icon } from '../lib/icons.ts';
 import { sidebar, sidebarState } from '../lib/sidebarHost.ts';
 import { tokens } from '../lib/styles.ts';
+import type { OperationBannerEvents } from './operation-banner.ts';
+import './operation-banner.ts';
 
 declare global {
   interface HTMLElementTagNameMap {
@@ -55,6 +63,8 @@ export class SidebarView extends LitElement {
     sidebarState.get().drafts ?? {};
   /** Repositories with a commit in flight. */
   @state() private accessor committing: ReadonlySet<string> = new Set();
+  /** Repositories with a banner action in flight. */
+  @state() private accessor operating: ReadonlySet<string> = new Set();
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -105,6 +115,12 @@ export class SidebarView extends LitElement {
             </h2>`
             : nothing
         }
+        <gitbough-operation-banner
+          .operation=${changes.operation}
+          ?busy=${this.operating.has(changes.repo.root)}
+          @operation-action=${(e: CustomEvent<OperationBannerEvents['operation-action']>) =>
+            void this.#operate(changes.repo.root, e.detail.action)}
+        ></gitbough-operation-banner>
         ${this.#renderCommitBox(changes)}
         ${
           clean
@@ -271,6 +287,19 @@ export class SidebarView extends LitElement {
     }
   }
 
+  async #operate(repo: string, action: OperationAction): Promise<void> {
+    this.operating = new Set([...this.operating, repo]);
+    try {
+      await sidebar.request('operation/run', { repo, action });
+    } catch {
+      // The host has shown why.
+    } finally {
+      const next = new Set(this.operating);
+      next.delete(repo);
+      this.operating = next;
+    }
+  }
+
   #setDraft(repo: string, text: string): void {
     const { [repo]: _old, ...rest } = this.drafts;
     this.drafts = text ? { ...rest, [repo]: text } : rest;
@@ -352,6 +381,10 @@ export class SidebarView extends LitElement {
         line-height: 1.5;
       }
 
+      gitbough-operation-banner {
+        --gitbough-bg: var(--vscode-sideBar-background, var(--vscode-editor-background));
+        margin-bottom: 6px;
+      }
       .commit {
         display: flex;
         flex-direction: column;
