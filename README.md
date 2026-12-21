@@ -1,5 +1,14 @@
 # GitBough
 
+<div align="center">
+  <div>
+    <a href="https://gitbough.dev" target="_blank">Website</a>&nbsp;&nbsp;|&nbsp;&nbsp;
+    <a href="https://marketplace.visualstudio.com/items?itemName=JG-caasidev.gitbough" target="_blank">VS Code Marketplace</a>
+  </div>
+  <br /><br />
+  <img src="./media/icon.png" alt="project logo" />
+</div>
+
 A beautiful, theme-aware Git graph for VS Code. Browse your history, inspect commits and manage branches and tags right from the graph, all in a UI that looks like it shipped with the editor.
 
 GitBough has three views, switched from the panel header:
